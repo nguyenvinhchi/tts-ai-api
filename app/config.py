@@ -21,6 +21,7 @@ class Settings:
     asr_model: str = "large-v3-turbo"
     asr_device: str = "cpu"
     asr_compute_type: str = "int8"
+    asr_mlx_model: str = "mlx-community/whisper-large-v3-turbo"  # used when ASR_ENGINE=mlx-whisper
     asr_stream_window_s: float = 15.0  # live transcription re-runs on this much new audio (see docs/SPIKE.md)
     voice_design_model: str = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
     max_instruction_chars: int = 500  # the Alibaba voice-design API also limits the description to 500 characters
@@ -40,6 +41,7 @@ class Settings:
             asr_model=os.getenv("ASR_MODEL", "large-v3-turbo"),
             asr_device=os.getenv("ASR_DEVICE", "cpu"),
             asr_compute_type=os.getenv("ASR_COMPUTE_TYPE", "int8"),
+            asr_mlx_model=os.getenv("ASR_MLX_MODEL", "mlx-community/whisper-large-v3-turbo"),
             asr_stream_window_s=float(os.getenv("ASR_STREAM_WINDOW_S", "15")),
             voice_design_model=os.getenv("VOICE_DESIGN_MODEL", "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"),
             max_instruction_chars=int(os.getenv("MAX_INSTRUCTION_CHARS", "500")),

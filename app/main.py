@@ -172,11 +172,16 @@ def create_app(settings: Settings | None = None, engine: TTSEngine | None = None
 
         engine = QwenTTSEngine(settings.tts_model, settings.tts_device, settings.tts_dtype)
     if asr_engine is None:
-        if settings.asr_engine != "faster-whisper":
-            raise ValueError(f"unknown ASR_ENGINE: {settings.asr_engine}")
-        from app.engines.whisper_fw import FasterWhisperEngine
+        if settings.asr_engine == "mlx-whisper":
+            from app.engines.whisper_mlx import MLXWhisperEngine
 
-        asr_engine = FasterWhisperEngine(settings.asr_model, settings.asr_device, settings.asr_compute_type)
+            asr_engine = MLXWhisperEngine(settings.asr_mlx_model)
+        elif settings.asr_engine == "faster-whisper":
+            from app.engines.whisper_fw import FasterWhisperEngine
+
+            asr_engine = FasterWhisperEngine(settings.asr_model, settings.asr_device, settings.asr_compute_type)
+        else:
+            raise ValueError(f"unknown ASR_ENGINE: {settings.asr_engine}")
     if design_engine is None:
         from app.engines.qwen_design import QwenVoiceDesignEngine
 
