@@ -31,7 +31,7 @@ The first start downloads the TTS model (about 4 GB) into `~/.cache/huggingface/
 uv run python -m app.seed --audio path/to/clip.mp3 --name "My voice"
 
 # 2. Start the API (http://localhost:8000, docs at /docs)
-uv run uvicorn app.main:app --port 8000
+uv run uvicorn app.main:app --port 8000 --log-config scripts/log_config.json
 
 # 3. Optional: test console (http://localhost:7860)
 uv run python demo/app.py
@@ -60,7 +60,7 @@ Private use only, on one Mac (for example a Mac Studio) and your home network. N
 
 1. `uv sync`, and keep the model cache (`~/.cache/huggingface/hub`). Copy it if you move to another Mac.
 2. Start the API:
-   - This Mac only: `uv run uvicorn app.main:app --port 8000` (listens on `127.0.0.1`).
+   - This Mac only: `uv run uvicorn app.main:app --port 8000 --log-config scripts/log_config.json` (listens on `127.0.0.1`).
    - Other devices on your LAN: add `--host 0.0.0.0`, then use `http://<mac-ip>:8000`.
 3. Keep the Mac's firewall on, and never port-forward this port to the internet. There is no authentication, so anyone on the network can create voices and generate speech.
 
