@@ -1,0 +1,42 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# ---- Virtual env (uv) ----
+.venv/
+
+# ---- Secrets / local config ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ---- Local app data: voice DB + reference audio (see README "Data") ----
+/data/
+
+# ---- Spike scratch area ----
+# clips/ holds copyrighted textbook audio + transcripts; out/ holds generated audio/logs
+spike/clips/
+spike/out/
+spike/out_*
+*.log
+
+# ---- Generated audio (this API outputs WAV/MP3; don't commit samples) ----
+*.wav
+*.mp3
+
+# ---- Editors / OS ----
+.DS_Store
+.idea/
+.vscode/
+*.swp
