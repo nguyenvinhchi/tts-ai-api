@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -27,7 +27,7 @@ from app.asr_stream import StreamTranscriber
 from app.config import Settings
 from app.engines.asr_base import SAMPLE_RATE, ASREngine
 from app.engines.base import TTSEngine
-from app.service import DesignUnavailable, TTSService, TextTooLong, VoiceNotFound
+from app.service import ClientGone, DesignUnavailable, GenerationTimeout, TTSService, TextTooLong, VoiceNotFound
 from app.store import DuplicateVoiceName, VoiceStore
 
 log = logging.getLogger("api")
@@ -188,7 +188,7 @@ def create_app(settings: Settings | None = None, engine: TTSEngine | None = None
         design_engine = QwenVoiceDesignEngine(settings.voice_design_model, settings.tts_device, settings.tts_dtype)
     store = store or VoiceStore(settings.data_dir)
     service = TTSService(engine, store, settings.max_text_chars, design_engine=design_engine,
-                         batch_size=settings.tts_batch_size)
+                         batch_size=settings.tts_batch_size, chunk_timeout_s=settings.tts_chunk_timeout_s)
     asr = ASRService(asr_engine)
     max_upload_bytes = settings.max_upload_mb * 1024 * 1024
 
@@ -504,15 +504,19 @@ def create_app(settings: Settings | None = None, engine: TTSEngine | None = None
             422: err(422, "Invalid request."),
         },
     )
-    async def tts_batch(req: TTSBatchRequest) -> Response:
+    async def tts_batch(req: TTSBatchRequest, request: Request) -> Response:
         if len(req.texts) > settings.max_batch_items:
             raise HTTPException(status_code=413, detail=f"too many texts: limit is {settings.max_batch_items}")
         try:
-            results = await service.synthesize_batch(req.voice_id, req.texts)
+            results = await service.synthesize_batch(req.voice_id, req.texts, disconnected=request.is_disconnected)
         except VoiceNotFound:
             raise HTTPException(status_code=404, detail=f"voice not found: {req.voice_id}")
         except TextTooLong as e:
             raise HTTPException(status_code=413, detail=f"text exceeds {e.limit} characters")
+        except ClientGone:
+            return Response(status_code=499)  # nginx-style "client closed request"; nobody is reading it
+        except GenerationTimeout as e:
+            raise HTTPException(status_code=504, detail=str(e))
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
             for i, (samples, sr) in enumerate(results, start=1):

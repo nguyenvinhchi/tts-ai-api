@@ -17,6 +17,7 @@ class Settings:
     max_upload_mb: int = 25
     tts_batch_size: int = 4  # texts per engine call in batch speech (D8: one batched generate call at a time)
     max_batch_items: int = 100  # texts allowed in one POST /v1/tts/batch request
+    tts_chunk_timeout_s: float = 600.0  # longest wait for one engine call; then the generation lock is released
     asr_engine: str = "faster-whisper"
     asr_model: str = "large-v3-turbo"
     asr_device: str = "cpu"
@@ -37,6 +38,7 @@ class Settings:
             max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "25")),
             tts_batch_size=int(os.getenv("TTS_BATCH_SIZE", "4")),
             max_batch_items=int(os.getenv("MAX_BATCH_ITEMS", "100")),
+            tts_chunk_timeout_s=float(os.getenv("TTS_CHUNK_TIMEOUT_S", "600")),
             asr_engine=os.getenv("ASR_ENGINE", "faster-whisper"),
             asr_model=os.getenv("ASR_MODEL", "large-v3-turbo"),
             asr_device=os.getenv("ASR_DEVICE", "cpu"),

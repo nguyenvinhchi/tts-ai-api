@@ -30,14 +30,23 @@ class TextTooLong(Exception):
         self.limit = limit
 
 
+class ClientGone(Exception):
+    """The client disconnected during a batch, so the rest of the batch was not generated."""
+
+
+class GenerationTimeout(Exception):
+    """One engine call took longer than the chunk timeout. Its lock was released; the call may still run in its thread."""
+
+
 class TTSService:
     def __init__(self, engine: TTSEngine, store: VoiceStore, max_text_chars: int, design_engine=None,
-                 batch_size: int = 4):
+                 batch_size: int = 4, chunk_timeout_s: float = 600.0):
         self.engine = engine
         self.design_engine = design_engine  # VoiceDesign model, loaded only while designing (one model at a time)
         self.store = store
         self.max_text_chars = max_text_chars
         self.batch_size = max(1, batch_size)  # texts per engine call in synthesize_batch
+        self.chunk_timeout_s = chunk_timeout_s  # longest wait for one engine call before the lock is released
         self._lock = asyncio.Lock()  # single-flight: one generation at a time (D8)
         self._prompts: dict[str, Any] = {}
 
@@ -66,6 +75,16 @@ class TTSService:
             self._prompts[voice_id] = prompt
         return prompt
 
+    async def _run(self, fn, arg, prompt, voice_id: str, start: int):
+        """Run one engine call in a thread, with a time limit. On timeout the caller gets GenerationTimeout,
+        so the generation lock is released instead of staying held by a hung call."""
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(fn, arg, prompt), timeout=self.chunk_timeout_s)
+        except asyncio.TimeoutError:
+            log.error("batch generation timed out voice=%s after text %d: lock released, engine call may still run",
+                      voice_id, start + 1)
+            raise GenerationTimeout(f"generation timed out after {self.chunk_timeout_s:.0f} s") from None
+
     async def synthesize(self, voice_id: str, text: str) -> tuple[np.ndarray, int]:
         voice = self.check(voice_id, text)
         async with self._lock:
@@ -73,18 +92,26 @@ class TTSService:
             prompt = await self._prompt(voice_id, voice)
             return await asyncio.to_thread(self.engine.synthesize, text, prompt)
 
-    async def synthesize_batch(self, voice_id: str, texts: list[str]) -> list[tuple[np.ndarray, int]]:
+    async def synthesize_batch(self, voice_id: str, texts: list[str],
+                               disconnected=None) -> list[tuple[np.ndarray, int]]:
         """Generate several texts in one voice, in order. Returns one (samples, sample_rate) per text.
 
         The texts go to the engine in chunks of `batch_size`, using one batched call per chunk when the engine
         has `synthesize_batch`, otherwise one call per text. The lock is taken per chunk, so a single-text
         request can run between chunks instead of waiting for the whole batch.
+
+        ``disconnected`` is an optional async callable that returns True when the client has gone. It is checked
+        before each chunk, so an abandoned batch stops after at most one more chunk and does not hold the lock.
+        Raises ClientGone in that case, and GenerationTimeout when one engine call takes longer than chunk_timeout_s.
         """
         voice = self.voice_for_batch(voice_id, texts)
         results: list[tuple[np.ndarray, int]] = []
         started = time.perf_counter()
         batched = hasattr(self.engine, "synthesize_batch")
         for start in range(0, len(texts), self.batch_size):
+            if disconnected is not None and await disconnected():
+                log.info("batch stopped voice=%s done=%d of %d: client disconnected", voice_id, start, len(texts))
+                raise ClientGone()
             chunk = texts[start:start + self.batch_size]
             waited_from = time.perf_counter()
             async with self._lock:
@@ -94,11 +121,11 @@ class TTSService:
                 await self._ensure_tts()
                 prompt = await self._prompt(voice_id, voice)
                 if batched:
-                    samples, sr = await asyncio.to_thread(self.engine.synthesize_batch, chunk, prompt)
+                    samples, sr = await self._run(self.engine.synthesize_batch, chunk, prompt, voice_id, start)
                     results.extend((s, sr) for s in samples)
                 else:
                     for text in chunk:
-                        results.append(await asyncio.to_thread(self.engine.synthesize, text, prompt))
+                        results.append(await self._run(self.engine.synthesize, text, prompt, voice_id, start))
                 log.info("batch chunk done voice=%s texts=%d-%d gen_s=%.2f", voice_id, start + 1,
                          start + len(chunk), time.perf_counter() - chunk_started)
         log.info("batch voice=%s texts=%d chunk=%d total_s=%.2f chars=%d",
